@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>QRパーティー</title>
+<style>
+:root{--bg:#1b1464;--cd:#2b2185;--ac:#ffd23f;--g:#ffd23f}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:flex;justify-content:center;align-items:center;text-align:center;padding:16px;
+background:radial-gradient(circle at 50% -10%,#4a3bd1,var(--bg) 65%);color:#fff;
+font:700 18px/1.5 "Hiragino Maru Gothic ProN","BIZ UDPGothic","Yu Gothic UI",Meiryo,system-ui,sans-serif;
+-webkit-user-select:none;user-select:none;touch-action:manipulation}
+#app{width:100%;max-width:960px}
+h1{font-size:clamp(34px,6vw,76px);margin:.2em 0;color:var(--g)}
+h2{font-size:clamp(24px,4vw,48px);margin:.3em 0}
+.lead{font-size:clamp(18px,2.6vw,32px);margin:.4em 0}
+.row{display:flex;gap:18px;justify-content:center;align-items:center;flex-wrap:wrap}
+.card{background:var(--cd);border-radius:24px;padding:20px 28px}
+.card img{display:block;width:min(42vh,340px);height:auto;image-rendering:pixelated;border-radius:8px}
+.url{word-break:break-all;color:var(--ac);font-size:16px}
+.pl{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;margin:18px 0}
+.pl span{background:var(--cd);border-radius:99px;padding:6px 20px;font-size:clamp(16px,2.4vw,28px)}
+button{font:inherit;font-weight:800;border:0;border-radius:18px;background:var(--ac);color:#241a00;padding:14px 32px;font-size:1.3em;cursor:pointer}
+button:disabled{opacity:.35;cursor:default}
+input{font:inherit;font-size:1.4em;padding:12px;border:0;border-radius:14px;width:100%;max-width:420px;text-align:center;-webkit-user-select:text;user-select:text}
+.big{width:100%;min-height:38vh;font-size:14vw;background:var(--g);color:#1b1464;border-radius:32px;margin:10px 0}
+.opt{display:block;width:100%;margin:10px 0;background:var(--cd);color:#fff;border:3px solid var(--g)}
+.r{display:flex;gap:14px;align-items:center;background:var(--cd);border-radius:16px;padding:8px 20px;margin:8px 0;font-size:clamp(16px,2.6vw,30px)}
+.r b{min-width:1.6em}.r span{flex:1;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.r em{font-style:normal;color:var(--ac)}.r u{text-decoration:none;color:#2ee6a6}
+.bw{flex:2;height:1.3em;background:#0005;border-radius:8px;overflow:hidden}
+.bar{height:100%;background:var(--g);transition:width .15s}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
+<script>
+const $=s=>document.querySelector(s),app=$('#app'),ID='qrpty1-';
+const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const ss=(k,v)=>{try{if(v!==undefined)sessionStorage[k]=v;return sessionStorage[k]}catch(e){}};
+const rnd=()=>Math.random().toString(36).slice(2,10);
+const col={tap:'#ff5d73',stop:'#4cc9f0',vote:'#2ee6a6'};
+const base=location.href.split(/[?#]/)[0],room=new URLSearchParams(location.search).get('r');
+const tint=k=>document.documentElement.style.setProperty('--g',col[k]||'#ffd23f');
+try{navigator.wakeLock.request('screen').catch(()=>{})}catch(e){}
+if(!window.Peer)app.innerHTML='<h2>ライブラリを読み込めませんでした。通信環境を確認して再読み込みしてね</h2>';
+else room?player(room.toUpperCase()):host();
+
+/* ========== ホスト(PC) ========== */
+function host(){
+  const P={},order=['tap','vote','stop','vote','tap','stop'];
+  const games={
+    tap:{n:'👆 連打バトル',d:'3・2・1のあと10秒間、スマホをとにかく連打!'},
+    stop:{n:'⏱ ピッタリ5秒',d:'数字は途中で消えるよ。心の中で数えて5.00秒ぴったりでSTOP!'},
+    vote:{n:'🗳 誰が一番?',d:'お題にいちばん合う人に投票。多数派に入れたら1点!'}};
+  const Q=['一番ごはんをおかわりしそうな人は?','一番遅刻しそうな人は?','無人島で最後まで生き残りそうな人は?','一番お金持ちになりそうな人は?','一番嘘がうまそうな人は?','一番朝に弱そうな人は?','一番カラオケがうまそうな人は?','結婚が一番早そうな人は?','一番方向音痴そうな人は?','ゾンビ映画で最初にやられそうな人は?','一番ツッコミが鋭そうな人は?','一番動物に好かれそうな人は?'];
+  let code,peer,qr='',url,st='lobby',G,round=-1,view,res=[],tm,iv,t0,q='';
+  const live=()=>Object.values(P).filter(p=>p.c);
+  const to=(p,m)=>{p.last=m;try{p.c&&p.c.send(m)}catch(e){}};
+  const bc=m=>{view=m;Object.values(P).forEach(p=>to(p,m))};
+  const chk=()=>{if(st==='play'&&G!=='tap'&&live().length&&live().every(p=>p.v!=null))done()};
+
+  function open(){
+    code=Array.from({length:5},()=>'ABCDEFGHJKLMNPQRSTUVWXYZ'[Math.random()*24|0]).join('');
+    const pr=peer=new Peer(ID+code);
+    pr.on('open',()=>{
+      url=base+'?r='+code;
+      try{const o=qrcode(0,'M');o.addData(url);o.make();qr=o.createImgTag(8,24)}catch(e){}
+      draw();
+    });
+    pr.on('connection',c=>{
+      c.on('data',d=>onMsg(c,d));
+      c.on('close',()=>{const p=P[c.pid];if(p&&p.c===c){delete p.c;draw();chk()}});
+    });
+    pr.on('disconnected',()=>{if(peer===pr&&!pr.destroyed)pr.reconnect()});
+    pr.on('error',e=>{
+      if(e.type==='unavailable-id'){peer=null;open()}
+      else if(e.type!=='peer-unavailable')app.insertAdjacentHTML('afterbegin','<p>通信エラー: '+esc(e.type)+'</p>');
+    });
+  }
+
+  function onMsg(c,d){
+    if(d.t==='j'){
+      const p=P[d.id]||(P[d.id]={id:d.id,s:0});
+      p.n=String(d.n||'???').slice(0,10);p.c=c;c.pid=d.id;
+      to(p,p.last||view);draw();return;
+    }
+    const p=P[c.pid];
+    if(!p||st!=='play')return;
+    if(d.t==='tap'&&G==='tap')p.v=d.c|0;
+    if(d.t==='stop'&&G==='stop'&&p.v==null){p.v=+d.ms||0;chk()}
+    if(d.t==='vote'&&G==='vote'&&p.v==null&&P[d.id]&&d.id!==p.id){p.v=d.id;chk()}
+  }
+
+  function lobby(){st='lobby';tint();bc({k:'wait',m:'ホストがゲームを始めるのを待っています…'});draw()}
+  function start(){Object.values(P).forEach(p=>p.s=0);round=-1;nx()}
+  function nx(){
+    clearTimeout(tm);clearInterval(iv);
+    if(++round>=order.length){
+      st='end';tint();
+      Object.values(P).sort((x,y)=>y.s-x.s).forEach((p,i)=>to(p,{k:'res',t:['🥇','🥈','🥉'][i]||(i+1)+'位',s:'最終 '+p.s+'点',m:'あそんでくれてありがとう!'}));
+      return draw();
+    }
+    G=order[round];st='intro';tint(G);
+    bc({k:'wait',m:games[G].n,s:games[G].d});draw();
+    tm=setTimeout(play,5500);
+  }
+  function play(){
+    st='play';t0=Date.now();Object.values(P).forEach(p=>p.v=null);
+    if(G==='tap'){bc({k:'tap'});iv=setInterval(draw,200);tm=setTimeout(done,14500)}
+    if(G==='stop'){bc({k:'stop'});tm=setTimeout(done,20000)}
+    if(G==='vote'){q=Q[Math.random()*Q.length|0];bc({k:'vote',q,c:live().map(p=>[p.id,p.n])});tm=setTimeout(done,30000)}
+    draw();
+  }
+  function done(){
+    clearTimeout(tm);clearInterval(iv);st='res';
+    const L=live(),pt=i=>[3,2,1][i]||0;let a;
+    if(G==='tap'){
+      a=L.sort((x,y)=>(y.v|0)-(x.v|0));
+      a.forEach((p,i)=>{p.r=(p.v|0)+'回';p.g=pt(i)});
+    }else if(G==='stop'){
+      const d=p=>p.v==null?1e9:Math.abs(p.v-5000);
+      a=L.sort((x,y)=>d(x)-d(y));
+      a.forEach((p,i)=>{p.r=p.v==null?'—':(p.v/1000).toFixed(2)+'秒';p.g=p.v==null?0:pt(i)});
+    }else{
+      const n={};L.forEach(p=>{if(p.v)n[p.v]=(n[p.v]||0)+1});
+      const mx=Math.max(0,...Object.values(n));
+      a=L.sort((x,y)=>(n[y.id]||0)-(n[x.id]||0));
+      a.forEach(p=>{p.r=(n[p.id]||0)+'票';p.g=mx&&n[p.v]===mx?1:0;p.crown=mx&&n[p.id]===mx});
+    }
+    a.forEach((p,i)=>{p.s+=p.g;to(p,{k:'res',t:G==='vote'?(p.crown?'👑':'😶'):(i+1)+'位',s:p.r+'  +'+p.g+'点',m:'合計 '+p.s+'点'})});
+    res=a;draw();
+  }
+
+  function draw(){
+    if(!url)return app.innerHTML='<h2>準備中…</h2>';
+    const L=live(),nm=p=>esc(p.n);let h='';
+    if(st==='lobby'){
+      h=`<h1>🎉 QRパーティー</h1><div class=row>${qr?`<div class=card>${qr}</div>`:''}<div class=card><h2>スマホで参加!</h2><p>カメラでQRを読み取ってね<br>部屋コード <b>${code}</b></p><p class=url>${esc(url)}</p></div></div>
+<div class=pl>${L.map(p=>`<span>${nm(p)}</span>`).join('')||'<p>参加者を待っています…</p>'}</div>
+<button data-a=go ${L.length<2?'disabled':''}>ゲーム開始(${L.length}人 / 2人から)</button>`;
+    }else if(st==='intro'){
+      h=`<p class=lead>ROUND ${round+1} / ${order.length}</p><h1>${games[G].n}</h1><p class=lead>${games[G].d}</p>`;
+    }else if(st==='play'){
+      h=`<h2>${games[G].n}</h2>`;
+      if(G==='tap'){
+        const s=(Date.now()-t0)/1000-3,mx=Math.max(10,...L.map(p=>p.v|0));
+        h+=`<h1>${s<0?Math.ceil(-s):s<10?'のこり '+Math.ceil(10-s)+'秒':'終了!'}</h1>`+
+          L.map(p=>`<div class=r><span>${nm(p)}</span><div class=bw><div class=bar style="width:${(p.v|0)/mx*100}%"></div></div><em>${p.v|0}</em></div>`).join('');
+      }else{
+        h+=G==='vote'?`<h1>${esc(q)}</h1>`:`<h1>5.00秒ぴったりで止めよう!</h1>`;
+        h+=`<div class=pl>${L.map(p=>`<span>${nm(p)} ${p.v!=null?'✅':'…'}</span>`).join('')}</div>`;
+      }
+    }else if(st==='res'){
+      h=`<h2>${games[G].n} けっか</h2>${G==='vote'?`<p class=lead>${esc(q)}</p>`:''}`+
+        res.map((p,i)=>`<div class=r><b>${G==='vote'&&p.crown?'👑':i+1}</b><span>${nm(p)}</span><em>${p.r}</em><u>+${p.g}</u><small>計${p.s}</small></div>`).join('')+
+        `<p><button data-a=next>${round+1<order.length?'次のゲームへ':'最終結果へ'}</button></p>`;
+    }else{
+      h=`<h1>🏆 最終結果</h1>`+Object.values(P).sort((x,y)=>y.s-x.s).map((p,i)=>`<div class=r><b>${['🥇','🥈','🥉'][i]||i+1}</b><span>${nm(p)}</span><em>${p.s}点</em></div>`).join('')+
+        `<p><button data-a=again>もう一度遊ぶ</button></p>`;
+    }
+    app.innerHTML=h;
+  }
+
+  app.onclick=e=>{
+    const a=e.target.dataset.a;
+    if(a==='go'&&st==='lobby'&&live().length>1)start();
+    if(a==='next'&&st==='res')nx();
+    if(a==='again'&&st==='end')lobby();
+  };
+  onkeydown=e=>{if(e.key===' '||e.key==='Enter'){const b=$('[data-a]');if(b&&!b.disabled){e.preventDefault();b.click()}}};
+  open();lobby();
+}
+
+/* ========== プレイヤー(スマホ) ========== */
+function player(code){
+  const id=ss('pid')||ss('pid',rnd())||rnd();
+  let name=ss('pn')||'',peer,conn,tm;
+  const v=h=>{clearInterval(tm);app.innerHTML=h};
+  const send=m=>{try{conn.send(m)}catch(e){}};
+  const ask=()=>v(`<h1>🎉 参加する</h1><p>部屋コード <b>${esc(code)}</b></p><input id=nm maxlength=10 placeholder="なまえ" value="${esc(name)}"><p><button data-a=join>入室</button></p>`);
+
+  function connect(){
+    v('<h2>接続中…</h2><p>つながらないときは再読み込みしてね</p>');
+    peer=new Peer();
+    peer.on('open',link);
+    peer.on('disconnected',()=>{if(!peer.destroyed)peer.reconnect()});
+    peer.on('error',e=>{
+      const nf=e.type==='peer-unavailable';
+      v(`<h2>${nf?'ホストが見つかりません':'接続エラー ('+esc(e.type)+')'}</h2><p>${nf?'PCの画面が開いているか確認してね':'再読み込みしてね'}</p>`);
+      if(nf)setTimeout(link,3000);
+    });
+  }
+  function link(){
+    if(conn&&conn.open)return;
+    if(peer.disconnected){peer.reconnect();return}
+    conn=peer.connect(ID+code,{serialization:'json'});
+    conn.on('open',()=>send({t:'j',id,n:name}));
+    conn.on('data',show);
+    conn.on('close',()=>{v('<h2>切断されました</h2><p>再接続しています…</p>');setTimeout(link,2000)});
+  }
+  function show(m){
+    tint(m.k==='wait'||m.k==='res'?'':m.k);
+    if(m.k==='wait')v(`<h2>${esc(m.m)}</h2><p>${esc(m.s||'')}</p>`);
+    else if(m.k==='res')v(`<h1 style="font-size:20vw;margin:0">${esc(m.t)}</h1><h2>${esc(m.s)}</h2><p>${esc(m.m)}</p>`);
+    else if(m.k==='vote')v(`<h2>${esc(m.q)}</h2>`+m.c.filter(x=>x[0]!==id).map(x=>`<button class="opt" data-i="${esc(x[0])}">${esc(x[1])}</button>`).join(''));
+    else if(m.k==='tap'){
+      let c=0;const go=Date.now()+3000,fin=go+10000;
+      v('<h1 id=tt></h1><button class=big id=b>TAP!</button><h2 id=cc>0</h2>');
+      $('#b').onpointerdown=e=>{e.preventDefault();const n=Date.now();if(n>=go&&n<fin){$('#cc').textContent=++c;send({t:'tap',c})}};
+      tm=setInterval(()=>{
+        const n=Date.now();
+        $('#tt').textContent=n<go?Math.ceil((go-n)/1000):n<fin?'GO!':'おしまい!';
+        if(n>=fin){clearInterval(tm);send({t:'tap',c})}
+      },100);
+    }else if(m.k==='stop'){
+      v('<h2>5秒ぴったりで押せ!</h2><h1 id=tt style="font-size:22vw;margin:.1em">0.00</h1><button class=big id=b>STOP</button>');
+      const t0=performance.now();
+      tm=setInterval(()=>{const s=(performance.now()-t0)/1000;$('#tt').textContent=s<1.5?s.toFixed(2):'?.??'},40);
+      $('#b').onpointerdown=e=>{
+        e.preventDefault();const ms=performance.now()-t0;
+        send({t:'stop',ms:Math.round(ms)});
+        v(`<h2>結果を待っています…</h2><p>${(ms/1000).toFixed(2)}秒で押したよ</p>`);
+      };
+    }
+  }
+
+  app.onclick=e=>{
+    const d=e.target.dataset;
+    if(d.a==='join'){name=($('#nm').value||'').trim().slice(0,10)||'ななし';ss('pn',name);connect()}
+    else if(d.i){send({t:'vote',id:d.i});v('<h2>投票しました!</h2><p>みんなの結果を待っています…</p>')}
+  };
+  onkeydown=e=>{if(e.key==='Enter'&&$('#nm'))$('[data-a=join]').click()};
+  name?connect():ask();
+}
+</script>
+</body>
+</html>
